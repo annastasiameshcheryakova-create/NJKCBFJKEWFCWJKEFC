@@ -7,6 +7,9 @@ async function initARMode() {
     const mainApp = document.querySelector('.app');
     if (mainApp) mainApp.style.display = 'none';
 
+    const prevHtmlBg = document.documentElement.style.background;
+    const prevBodyBg = document.body.style.background;
+
     const xrContainer = document.createElement('div');
     xrContainer.id = 'xr-space-container';
     xrContainer.style.position = 'fixed';
@@ -17,6 +20,19 @@ async function initARMode() {
     xrContainer.style.zIndex = '99999';
     xrContainer.style.background = '#0a0812';
     document.body.appendChild(xrContainer);
+
+    // Окремий прозорий контейнер для DOM Overlay, щоб фон body не перекривав AR-камеру і 3D-модель
+    const overlayRoot = document.createElement('div');
+    overlayRoot.id = 'xr-dom-overlay';
+    overlayRoot.style.position = 'fixed';
+    overlayRoot.style.top = '0';
+    overlayRoot.style.left = '0';
+    overlayRoot.style.width = '100vw';
+    overlayRoot.style.height = '100vh';
+    overlayRoot.style.pointerEvents = 'none';
+    overlayRoot.style.zIndex = '100000';
+    overlayRoot.style.background = 'transparent';
+    document.body.appendChild(overlayRoot);
 
     const statusBanner = document.createElement('div');
     statusBanner.style.position = 'fixed';
@@ -31,8 +47,9 @@ async function initARMode() {
     statusBanner.style.color = '#f0e6f5';
     statusBanner.style.fontSize = '13px';
     statusBanner.style.fontFamily = "'Inter', sans-serif";
-    statusBanner.textContent = "Натисніть на кружечок, щоб з'єднати або роз'єднати користувачів";
-    document.body.appendChild(statusBanner);
+    statusBanner.style.pointerEvents = 'auto';
+    statusBanner.textContent = "Натисніть AR або VR знизу";
+    overlayRoot.appendChild(statusBanner);
 
     const uiContainer = document.createElement('div');
     uiContainer.style.position = 'fixed';
@@ -41,8 +58,9 @@ async function initARMode() {
     uiContainer.style.transform = 'translateX(-50%)';
     uiContainer.style.display = 'flex';
     uiContainer.style.gap = '15px';
-    uiContainer.style.zIndex = '100000';
-    document.body.appendChild(uiContainer);
+    uiContainer.style.zIndex = '100001';
+    uiContainer.style.pointerEvents = 'auto';
+    overlayRoot.appendChild(uiContainer);
 
     const style = document.createElement('style');
     style.innerHTML = `
@@ -59,7 +77,7 @@ async function initARMode() {
             box-shadow: 0 4px 15px rgba(0,0,0,0.3);
         }
         .xr-control-btn.ar-mode {
-            background: transparent;
+            background: rgba(20, 15, 32, 0.7);
             border: 2px solid #ffffff;
             color: #ffffff;
         }
@@ -85,6 +103,7 @@ async function initARMode() {
             border-radius: 8px;
             font-weight: 600;
             cursor: pointer;
+            pointer-events: auto;
         }
     `;
     document.head.appendChild(style);
@@ -92,10 +111,10 @@ async function initARMode() {
     const closeBtn = document.createElement("button");
     closeBtn.className = "xr-close-btn";
     closeBtn.innerHTML = '<i class="fas fa-times"></i> Вийти';
-    document.body.appendChild(closeBtn);
+    overlayRoot.appendChild(closeBtn);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.01, 100);
+    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 100);
     camera.position.set(0, 0, 1.5);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
@@ -105,7 +124,7 @@ async function initARMode() {
     renderer.xr.setReferenceSpaceType('local');
     xrContainer.appendChild(renderer.domElement);
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, 1.0);
+    const ambientLight = new THREE.AmbientLight(0xffffff, 1.1);
     scene.add(ambientLight);
     const dirLight = new THREE.DirectionalLight(0xff7eb3, 1.5);
     dirLight.position.set(1, 2, 1);
@@ -136,7 +155,7 @@ async function initARMode() {
                 const lineMat = new THREE.LineBasicMaterial({
                     color: shared > 0 ? 0xff7eb3 : 0x8e2de2,
                     transparent: true,
-                    opacity: 0.85
+                    opacity: 0.9
                 });
                 const points = [
                     new THREE.Vector3(startPos.x, startPos.y, startPos.z),
@@ -149,7 +168,7 @@ async function initARMode() {
         });
     }
 
-    function buildGraphScene(spreadXZ, spreadY, nodeRadius) {
+    function buildGraphScene(spreadX, spreadY, spreadZ, nodeRadius) {
         for (let i = graphGroup.children.length - 1; i >= 0; i--) {
             if (graphGroup.children[i] !== edgesGroup) {
                 graphGroup.remove(graphGroup.children[i]);
@@ -187,15 +206,15 @@ async function initARMode() {
             const sphereMat = new THREE.MeshPhongMaterial({
                 color: 0xff7eb3,
                 shininess: 80,
-                emissive: 0x3a0c20
+                emissive: 0x4a102a
             });
             const mesh = new THREE.Mesh(sphereGeo, sphereMat);
 
-            const localX = ((px - centerX) / spanX) * spreadXZ;
+            const localX = ((px - centerX) / spanX) * spreadX;
             const localY = -((py - centerY) / spanY) * spreadY;
-            let localZ = ((pz - centerZ) / spanZ) * spreadXZ;
+            let localZ = ((pz - centerZ) / spanZ) * spreadZ;
             if (spanZ <= 1) {
-                localZ = (((idx % 5) - 2) / 4) * spreadXZ;
+                localZ = (((idx % 5) - 2) / 4) * spreadZ;
             }
 
             mesh.position.set(localX, localY, localZ);
@@ -225,9 +244,8 @@ async function initARMode() {
         rebuildEdges();
     }
 
-    // Початковий вигляд до запуску сесії (перед камерою на відстані 1.4м)
     graphGroup.position.set(0, 0, -1.4);
-    buildGraphScene(1.2, 0.9, 0.045);
+    buildGraphScene(1.2, 0.9, 1.0, 0.045);
 
     function handleNodeSelection(hitMesh) {
         if (!hitMesh) return;
@@ -241,7 +259,7 @@ async function initARMode() {
             statusBanner.textContent = `Обрано: ${pName}. Оберіть інший кружечок для зв'язку.`;
         } else if (selectedNodeMesh.userData.id === pId) {
             selectedNodeMesh.material.color.setHex(0xff7eb3);
-            selectedNodeMesh.material.emissive.setHex(0x3a0c20);
+            selectedNodeMesh.material.emissive.setHex(0x4a102a);
             selectedNodeMesh = null;
             statusBanner.textContent = "Вибір скасовано.";
         } else {
@@ -255,7 +273,7 @@ async function initARMode() {
                 statusBanner.textContent = `З'єднано: ${firstName} — ${pName}`;
             }
             selectedNodeMesh.material.color.setHex(0xff7eb3);
-            selectedNodeMesh.material.emissive.setHex(0x3a0c20);
+            selectedNodeMesh.material.emissive.setHex(0x4a102a);
             selectedNodeMesh = null;
             rebuildEdges();
             if (typeof updateGraphElements === 'function') updateGraphElements();
@@ -299,20 +317,25 @@ async function initARMode() {
         currentSession = session;
         if (session.mode === 'immersive-ar') {
             isRoomScaleAR = true;
+            document.documentElement.style.background = 'transparent';
+            document.body.style.background = 'transparent';
             xrContainer.style.background = 'transparent';
+            renderer.setClearColor(0x000000, 0);
             renderer.setClearAlpha(0);
-            // Центр кімнати навколо користувача (0, 0, 0 — рівень очей у 'local' space), розмах 4.2 м
+
+            // Розтягуємо 3D-граф на кімнату (4м ширина, 3.5м глибина) перед користувачем
             graphGroup.rotation.set(0, 0, 0);
-            graphGroup.position.set(0, -0.2, 0);
-            buildGraphScene(4.2, 1.4, 0.10);
+            graphGroup.position.set(0, 0, -2.0);
+            buildGraphScene(4.0, 1.5, 3.5, 0.10);
             statusBanner.textContent = "AR-кімната активна: ходіть по кімнаті та торкайтесь кружечків";
         } else {
             isRoomScaleAR = false;
             xrContainer.style.background = '#0a0812';
+            renderer.setClearColor(0x0a0812, 1);
             renderer.setClearAlpha(1);
             graphGroup.rotation.set(0, 0, 0);
             graphGroup.position.set(0, 0, -1.6);
-            buildGraphScene(1.6, 1.1, 0.055);
+            buildGraphScene(1.6, 1.1, 1.4, 0.055);
             statusBanner.textContent = "VR-режим: натискайте на кружечки для з'єднання";
         }
     }
@@ -320,10 +343,13 @@ async function initARMode() {
     function onSessionEnded() {
         currentSession = null;
         isRoomScaleAR = false;
+        document.documentElement.style.background = prevHtmlBg;
+        document.body.style.background = prevBodyBg;
         xrContainer.style.background = '#0a0812';
+        renderer.setClearColor(0x0a0812, 1);
         renderer.setClearAlpha(1);
         graphGroup.position.set(0, 0, -1.4);
-        buildGraphScene(1.2, 0.9, 0.045);
+        buildGraphScene(1.2, 0.9, 1.0, 0.045);
         document.querySelectorAll('.xr-control-btn').forEach(b => {
             b.classList.remove('active-session');
             b.textContent = b.dataset.modeName;
@@ -339,7 +365,7 @@ async function initARMode() {
         try {
             const sessionInit = {
                 optionalFeatures: ['dom-overlay', 'hit-test'],
-                domOverlay: { root: document.body }
+                domOverlay: { root: overlayRoot }
             };
             const session = await navigator.xr.requestSession(mode, sessionInit);
             
@@ -388,10 +414,10 @@ async function initARMode() {
             await currentSession.end();
         }
         renderer.setAnimationLoop(null);
+        document.documentElement.style.background = prevHtmlBg;
+        document.body.style.background = prevBodyBg;
         xrContainer.remove();
-        uiContainer.remove();
-        statusBanner.remove();
-        closeBtn.remove();
+        overlayRoot.remove();
         style.remove();
         if (mainApp) mainApp.style.display = 'flex';
     };
