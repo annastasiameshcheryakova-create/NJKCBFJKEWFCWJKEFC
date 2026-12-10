@@ -96,22 +96,22 @@ async function initARMode() {
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.01, 100);
-    camera.position.set(0, 1.4, 2.2);
+    camera.position.set(0, 0, 1.5);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local');
     xrContainer.appendChild(renderer.domElement);
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.9);
+    const ambientLight = new THREE.AmbientLight(0xffffff, 1.0);
     scene.add(ambientLight);
     const dirLight = new THREE.DirectionalLight(0xff7eb3, 1.5);
     dirLight.position.set(1, 2, 1);
     scene.add(dirLight);
 
     const graphGroup = new THREE.Group();
-    graphGroup.position.set(0, 1.2, 0);
     scene.add(graphGroup);
 
     const edgesGroup = new THREE.Group();
@@ -136,16 +136,20 @@ async function initARMode() {
                 const lineMat = new THREE.LineBasicMaterial({
                     color: shared > 0 ? 0xff7eb3 : 0x8e2de2,
                     transparent: true,
-                    opacity: 0.75
+                    opacity: 0.85
                 });
-                const lineGeo = new THREE.BufferGeometry().setFromPoints([startPos, endPos]);
+                const points = [
+                    new THREE.Vector3(startPos.x, startPos.y, startPos.z),
+                    new THREE.Vector3(endPos.x, endPos.y, endPos.z)
+                ];
+                const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
                 const line = new THREE.Line(lineGeo, lineMat);
                 edgesGroup.add(line);
             }
         });
     }
 
-    function buildGraphScene(targetSize, nodeRadius) {
+    function buildGraphScene(spreadXZ, spreadY, nodeRadius) {
         for (let i = graphGroup.children.length - 1; i >= 0; i--) {
             if (graphGroup.children[i] !== edgesGroup) {
                 graphGroup.remove(graphGroup.children[i]);
@@ -159,19 +163,26 @@ async function initARMode() {
 
         let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
         people.forEach(p => {
-            if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
-            if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
-            const zCoord = p.z || 0;
-            if (zCoord < minZ) minZ = zCoord; if (zCoord > maxZ) maxZ = zCoord;
+            const px = Number.isFinite(p.x) ? p.x : 0;
+            const py = Number.isFinite(p.y) ? p.y : 0;
+            const pz = Number.isFinite(p.z) ? p.z : 0;
+            if (px < minX) minX = px; if (px > maxX) maxX = px;
+            if (py < minY) minY = py; if (py > maxY) maxY = py;
+            if (pz < minZ) minZ = pz; if (pz > maxZ) maxZ = pz;
         });
 
         const centerX = (minX + maxX) / 2;
         const centerY = (minY + maxY) / 2;
         const centerZ = (minZ + maxZ) / 2;
-        const maxSpan = Math.max(maxX - minX, maxY - minY, maxZ - minZ) || 1;
-        const scaleFactor = targetSize / maxSpan;
+        const spanX = (maxX - minX) || 1;
+        const spanY = (maxY - minY) || 1;
+        const spanZ = (maxZ - minZ) || 1;
 
         people.forEach((person, idx) => {
+            const px = Number.isFinite(person.x) ? person.x : 0;
+            const py = Number.isFinite(person.y) ? person.y : 0;
+            const pz = Number.isFinite(person.z) ? person.z : 0;
+
             const sphereGeo = new THREE.SphereGeometry(nodeRadius, 24, 24);
             const sphereMat = new THREE.MeshPhongMaterial({
                 color: 0xff7eb3,
@@ -180,11 +191,11 @@ async function initARMode() {
             });
             const mesh = new THREE.Mesh(sphereGeo, sphereMat);
 
-            const localX = ((person.x || 0) - centerX) * scaleFactor;
-            const localY = -((person.y || 0) - centerY) * scaleFactor;
-            let localZ = ((person.z || 0) - centerZ) * scaleFactor;
-            if (Math.abs(maxZ - minZ) < 1) {
-                localZ = ((idx % 5) - 2) * (targetSize * 0.22);
+            const localX = ((px - centerX) / spanX) * spreadXZ;
+            const localY = -((py - centerY) / spanY) * spreadY;
+            let localZ = ((pz - centerZ) / spanZ) * spreadXZ;
+            if (spanZ <= 1) {
+                localZ = (((idx % 5) - 2) / 4) * spreadXZ;
             }
 
             mesh.position.set(localX, localY, localZ);
@@ -202,16 +213,21 @@ async function initARMode() {
             ctx.textAlign = 'center';
             ctx.fillText(person.name.split(' ')[0], 128, 42);
 
-            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true }));
-            sprite.position.set(localX, localY + nodeRadius * 2.1, localZ);
-            sprite.scale.set(nodeRadius * 6, nodeRadius * 1.5, 1);
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: new THREE.CanvasTexture(canvas),
+                transparent: true
+            }));
+            sprite.position.set(localX, localY + nodeRadius * 2.0, localZ);
+            sprite.scale.set(nodeRadius * 5.5, nodeRadius * 1.4, 1);
             graphGroup.add(sprite);
         });
 
         rebuildEdges();
     }
 
-    buildGraphScene(1.2, 0.045);
+    // Початковий вигляд до запуску сесії (перед камерою на відстані 1.4м)
+    graphGroup.position.set(0, 0, -1.4);
+    buildGraphScene(1.2, 0.9, 0.045);
 
     function handleNodeSelection(hitMesh) {
         if (!hitMesh) return;
@@ -252,7 +268,8 @@ async function initARMode() {
     function pickByClientCoords(clientX, clientY) {
         pointer.x = (clientX / window.innerWidth) * 2 - 1;
         pointer.y = -(clientY / window.innerHeight) * 2 + 1;
-        raycaster.setFromCamera(pointer, camera);
+        const activeCam = renderer.xr.isPresenting ? renderer.xr.getCamera(camera) : camera;
+        raycaster.setFromCamera(pointer, activeCam);
         const hits = raycaster.intersectObjects(nodeMeshes, false);
         if (hits.length > 0) {
             handleNodeSelection(hits[0].object);
@@ -284,16 +301,18 @@ async function initARMode() {
             isRoomScaleAR = true;
             xrContainer.style.background = 'transparent';
             renderer.setClearAlpha(0);
+            // Центр кімнати навколо користувача (0, 0, 0 — рівень очей у 'local' space), розмах 4.2 м
             graphGroup.rotation.set(0, 0, 0);
-            graphGroup.position.set(0, 1.2, 0);
-            buildGraphScene(4.5, 0.11);
+            graphGroup.position.set(0, -0.2, 0);
+            buildGraphScene(4.2, 1.4, 0.10);
             statusBanner.textContent = "AR-кімната активна: ходіть по кімнаті та торкайтесь кружечків";
         } else {
             isRoomScaleAR = false;
             xrContainer.style.background = '#0a0812';
             renderer.setClearAlpha(1);
-            graphGroup.position.set(0, 1.2, -1.6);
-            buildGraphScene(1.6, 0.055);
+            graphGroup.rotation.set(0, 0, 0);
+            graphGroup.position.set(0, 0, -1.6);
+            buildGraphScene(1.6, 1.1, 0.055);
             statusBanner.textContent = "VR-режим: натискайте на кружечки для з'єднання";
         }
     }
@@ -303,8 +322,8 @@ async function initARMode() {
         isRoomScaleAR = false;
         xrContainer.style.background = '#0a0812';
         renderer.setClearAlpha(1);
-        graphGroup.position.set(0, 1.2, 0);
-        buildGraphScene(1.2, 0.045);
+        graphGroup.position.set(0, 0, -1.4);
+        buildGraphScene(1.2, 0.9, 0.045);
         document.querySelectorAll('.xr-control-btn').forEach(b => {
             b.classList.remove('active-session');
             b.textContent = b.dataset.modeName;
@@ -319,7 +338,7 @@ async function initARMode() {
 
         try {
             const sessionInit = {
-                optionalFeatures: ['local-floor', 'bounded-floor', 'hit-test', 'dom-overlay'],
+                optionalFeatures: ['dom-overlay', 'hit-test'],
                 domOverlay: { root: document.body }
             };
             const session = await navigator.xr.requestSession(mode, sessionInit);
@@ -327,7 +346,7 @@ async function initARMode() {
             button.classList.add('active-session');
             button.textContent = 'Стоп';
             
-            renderer.xr.setSession(session);
+            await renderer.xr.setSession(session);
             onSessionStarted(session);
             session.addEventListener('end', onSessionEnded);
         } catch (err) {
@@ -357,6 +376,12 @@ async function initARMode() {
     if (uiContainer.children.length === 0) {
         uiContainer.innerHTML = '<span style="color:#ff4b4b; background:rgba(30,25,45,0.8); padding:10px 20px; border-radius:8px; font-weight:600;">Пристрій не підтримує AR чи VR</span>';
     }
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
 
     closeBtn.onclick = async () => {
         if (currentSession) {
